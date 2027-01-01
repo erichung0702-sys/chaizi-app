@@ -7,10 +7,10 @@
 @media(prefers-color-scheme:dark){:root{--bg:#121a26;--card:#1c2738;--ink:#e8eef6;--mute:#9dabbd;--pre:#7a4d17;--root:#1f5c4a;--suf:#4a3d82;--go:#3f7fe0}}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,sans-serif;padding:env(safe-area-inset-top) 16px 40px}
 main{max-width:560px;margin:auto}
-button,input,.file{font:inherit;border-radius:10px;border:1px solid var(--mute);padding:9px 14px;background:var(--card);color:var(--ink)}
+button,input,select{font:inherit;border-radius:10px;border:1px solid var(--mute);padding:9px 14px;background:var(--card);color:var(--ink)}
 .on{background:var(--go);color:#fff;border-color:var(--go)}
-nav,.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}input{flex:1;min-width:0}
-.w{background:var(--card);padding:14px;border-radius:12px;margin:10px 0}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}input{flex:1;min-width:0}input[type=file]{box-sizing:border-box;width:100%}
+.w p{margin:8px 0}summary{padding:8px 0;color:var(--go)}.w{background:var(--card);padding:14px;border-radius:12px;margin:10px 0}
 .word{font:600 28px/1.3 Georgia,serif;overflow-wrap:anywhere}
 .m{display:inline-block;margin:6px 4px 0 0;padding:3px 8px;border-radius:6px;font-size:14px}
 .p{background:var(--pre)}.r{background:var(--root)}.s{background:var(--suf)}small{color:var(--mute)}
@@ -43,20 +43,60 @@ function add(w,zh,n=1){
  const o=words.find(x=>x.w===w);
  if(o){o.n+=n;if(zh&&!o.zh)o.zh=zh;return 0}
  words.push({w,zh:zh||'',note:'',n,box:0,due:0});return 1}
+let filling=false;
+const J=u=>fetch(u).then(r=>r.ok?r.json():r.status===404?[]:Promise.reject());
+const tr=t=>J('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&q='+encodeURIComponent(t)).then(r=>r[0].map(a=>a[0]).join(''));
+const TOPIC=[['飲食',/food|eat|drink|fruit|cook|meal/],['人物與關係',/person|someone|friend|family/],['工作與商業',/business|work|money|company|trade/],['自然與動物',/animal|plant|weather|water|earth/],['學習與思考',/learn|study|school|know|think|idea/],['情緒與性格',/feel|emotion|happy|sad|angry/],['旅行與地點',/travel|place|road|city|vehicle/],['健康與身體',/body|health|disease|medic/],['科技',/computer|machine|electr|internet/]];
+async function enrich(x){
+ const w=encodeURIComponent(x.w),M='https://api.datamuse.com/words?';
+ const res=await Promise.allSettled([J('https://api.dictionaryapi.dev/api/v2/entries/en/'+w),...['rel_syn='+w,'rel_ant='+w,'sl='+w,'rel_bga='+w+'&max=30','rel_jjb='+w,'rel_jja='+w,'sp='+w+'?*&max=12','sp=*?'+w+'&max=8'].map(p=>J(M+(p.includes('max=')?p:p+'&max=8')))]);
+ if(res.some(r=>r.status!=='fulfilled'))return false;
+ const[dic,syn,ant,like,next,adj,noun,pre,post]=res.map(r=>r.value),W=a=>a.map(o=>o.word);
+ const ms=dic.flatMap(e=>e.meanings||[]),defs=ms.flatMap(m=>m.definitions);
+ const uniq=a=>[...new Set(a)].filter(v=>v&&v!==x.w).slice(0,8);
+ const ex=uniq(defs.map(d=>d.example)).slice(0,2);
+ const exz=await Promise.all(ex.map(e=>tr(e).catch(()=>'')));
+ const prep=W(next).filter(v=>/^(to|of|in|on|at|for|with|from|about|by|into|over|upon|as|against|between|up|out|off)$/.test(v));
+ x.d={pos:uniq(ms.map(m=>m.partOfSpeech)),ipa:(dic[0]&&dic[0].phonetic)||'',syn:uniq([...W(syn),...ms.flatMap(m=>m.synonyms||[])]),ant:uniq([...W(ant),...ms.flatMap(m=>m.antonyms||[])]),like:uniq(W(like)),prep,col:uniq([...W(next).filter(v=>/^[a-z]{3,}$/.test(v)&&!prep.includes(v)).map(v=>x.w+' '+v),...W(adj).map(v=>v+' '+x.w),...W(noun).map(v=>x.w+' '+v)]),comp:uniq([...W(pre),...W(post)]).filter(v=>v.length>x.w.length+2),ex:ex.map((e,i)=>[e,exz[i]])};
+ if(!x.topic){const t=TOPIC.find(([,r])=>r.test(defs.slice(0,2).map(d=>d.definition).join(' ')));x.topic=t?t[0]:'未分類'}
+ return true}
+async function fill(){
+ if(filling||!navigator.onLine)return;filling=true;
+ for(const x of words.filter(x=>!x.zh||!x.d).slice(0,30)){
+  try{if(!x.zh)x.zh=await tr(x.w);if(!x.d&&!await enrich(x))continue;save();if(view==='list')list()}catch(e){}}
+ filling=false}
+window.addEventListener('online',fill);
 function say(w){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(w);u.lang='en-US';u.rate=.85;speechSynthesis.speak(u)}
 const chips=w=>split(w).map(([c,t,m])=>`<span class="m ${c}">${t} ${m}</span>`).join('');
-const card=(x,i)=>`<div class="w"><div class="word">${esc(x.w)}</div><div>${esc(x.zh||'尚未填中文')}</div>${chips(x.w)}<div><small>${esc(x.note)}</small></div>
-<div class="row"><button data-say="${i}">聽發音</button><button data-edit="${i}">編輯</button><button data-del="${i}">刪除</button></div></div>`;
+const SOUND=table('tion:/ʃən/;sion:/ʒən/ 或 /ʃən/;igh:/aɪ/;tch:/tʃ/;dge:/dʒ/;th:/θ/ 或 /ð/;sh:/ʃ/;ch:/tʃ/ 或 /k/;ph:/f/;wh:/w/;ck:/k/;ng:/ŋ/;kn:/n/;wr:/r/;ee:/iː/;ea:/iː/ 或 /ɛ/;oo:/uː/ 或 /ʊ/;ai:/eɪ/;ay:/eɪ/;oa:/oʊ/;ou:/aʊ/ 等;ow:/aʊ/ 或 /oʊ/;oi:/ɔɪ/;oy:/ɔɪ/');
+const POS={noun:'名詞',verb:'動詞',adjective:'形容詞',adverb:'副詞',preposition:'介系詞',pronoun:'代名詞',conjunction:'連接詞',interjection:'感嘆詞'};
+const pre=w=>{const p=split(w).find(a=>a[0]==='p');return p?p[1]:'無字首'};
+const line=(t,a)=>`<div><b>${t}</b> ${a&&a.length?esc(a.join('、')):'<small>查無資料</small>'}</div>`;
+let topic='',prefix='',open='';
+function card(x){
+ const d=x.d,i=words.indexOf(x);
+ return `<div class="w"><div class="word">${esc(x.w)}</div><div><small>${d?esc(d.pos.map(p=>POS[p]||p).join('／')+' '+d.ipa):'詳細資料待連網取得'}</small></div><div>${esc(x.zh||'尚未取得中文')}</div>
+${d?line('同義',d.syn)+line('反義',d.ant)+line('形近／音近',d.like)+d.ex.map(([e,z])=>`<p>${esc(e)}<br><small>${esc(z)}</small></p>`).join('')||'':''}
+<details data-w="${esc(x.w)}" ${open===x.w?'open':''}><summary>用法、組合、字根、發音</summary>${chips(x.w)}${d?line('常接介系詞',d.prep)+line('搭配詞',d.col)+line('複合／衍生字',d.comp):''}${line('發音字母組合',SOUND.filter(([k])=>x.w.includes(k)).map(a=>a.join(' ')))}<small>${esc(x.note)}</small></details>
+<div class="row"><button data-say="${i}">聽發音</button><button data-edit="${i}">編輯</button><button data-del="${i}">刪除</button></div></div>`}
+const match=x=>(x.w+(x.zh||'')).includes(q)&&(!topic||(x.topic||'未分類')===topic)&&(!prefix||pre(x.w)===prefix);
 function list(){
- $('items').innerHTML=words.map((x,i)=>[x,i]).filter(([x])=>(x.w+x.zh).includes(q)).sort((a,b)=>b[0].n-a[0].n).slice(0,100).map(a=>card(...a)).join('')||'<p>沒有單字。在上方新增，或到「匯入與備份」。</p>'}
+ $('items').innerHTML=words.filter(match).sort((a,b)=>b.n-a.n).slice(0,50).map(card).join('')||'<p>沒有符合的單字。按 Enter 可新增。</p>'}
+const pick=(id,label,vals,cur)=>`<select id="${id}"><option value="">${label}</option>${[...new Set(vals)].sort().map(v=>`<option ${v===cur?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
+const today=()=>new Date().toDateString();
+const queue=()=>words.filter(x=>x.seen!==today()).sort((a,b)=>(a.due||0)-(b.due||0)||b.n-a.n);
 function render(show){
  document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.v===view?'on':'');
  const v=$('view');
- if(view==='list'){v.innerHTML=`<div class="row"><input id="nw" placeholder="輸入英文單字" autocapitalize="off"><button id="addb">新增</button></div><div class="row"><input id="find" placeholder="搜尋（共 ${words.length} 字）" value="${esc(q)}"></div><div id="items"></div>`;list()}
+ if(view==='list'){v.innerHTML=`<div class="row"><input id="nw" placeholder="搜尋或新增（共 ${words.length} 字）" autocapitalize="off" autocorrect="off" enterkeyhint="done" value="${esc(q)}"><button id="addb">新增</button></div><div class="row">${pick('ft','全部主題',words.map(x=>x.topic||'未分類'),topic)}${pick('fp','全部字首',words.map(x=>pre(x.w)),prefix)}</div><div id="items"></div>`;list()}
  else if(view==='review'){
-  const due=words.filter(x=>x.due<=Date.now()).sort((a,b)=>b.n-a.n),x=due[0];
-  v.innerHTML=!x?'<p>目前沒有要複習的單字。</p>':`<p>待複習 ${due.length} 字</p>`+(show?card(x,words.indexOf(x))+'<div class="row"><button data-ans="0">忘記了</button><button class="on" data-ans="1">記得</button></div>':`<div class="w"><div class="word">${esc(x.w)}</div><div class="row"><button data-say="${words.indexOf(x)}">聽發音</button><button class="on" id="show">看答案</button></div></div>`)}
+  const due=queue(),x=due[0];
+  v.innerHTML=!x?'<p>今天這一輪完成了，明天重新開始。</p><button id="again">再跑一輪</button>':`<p>今天還有 ${due.length} 字</p>`+(show?card(x)+'<div class="row"><button data-ans="0">忘記了</button><button class="on" data-ans="1">記得</button></div>':`<div class="w"><div class="word">${esc(x.w)}</div><div class="row"><button data-say="${words.indexOf(x)}">聽發音</button><button class="on" id="show">看答案</button></div></div>`)}
  else v.innerHTML='<p>支援 Google Takeout 的「我的活動」(JSON 或 HTML)、翻譯匯出的 CSV，以及本 App 的備份檔。壓縮檔請先解開。</p><input type="file" id="file" accept=".json,.html,.csv,.tsv,.txt"><div class="row"><button id="exp">匯出備份</button></div>'}
+function submit(){
+ const w=$('nw').value.trim().toLowerCase();add(w);
+ if(!words.some(x=>x.w===w)){alert('請輸入單一英文單字');return}
+ q=w;topic=prefix='';save();render();$('nw').select();fill()}
 function fromActivity(t){
  const m=t.match(/(?:Searched for|搜尋了|已搜尋|Translated)\s*[:：]?\s*[「“"]?(.+?)[」”"]?$/i);
  if(!m)return 0;
@@ -64,26 +104,30 @@ function fromActivity(t){
  return k?add(k[1]):0}
 function importText(text,name){
  let n=0;
- if(name.endsWith('.json')){const d=JSON.parse(text);for(const e of d){if(e.w)n+=add(e.w,e.zh,e.n);else n+=fromActivity(e.title||'')}}
+ if(name.endsWith('.json')){const d=JSON.parse(text);for(const e of d){if(e.w){const k=add(e.w,e.zh,e.n);if(k)Object.assign(words[words.length-1],{note:e.note||'',topic:e.topic,d:e.d});n+=k}else n+=fromActivity(e.title||'')}}
  else if(name.endsWith('.html'))new DOMParser().parseFromString(text,'text/html').querySelectorAll('.content-cell').forEach(c=>{
    const a=c.querySelector('a');if(a)n+=fromActivity(c.firstChild.textContent.trim()+' '+a.textContent.trim())});
  else for(const line of text.split(/\r?\n/)){
    const c=(line.match(/("([^"]|"")*"|[^,\t]*)([,\t]|$)/g)||[]).map(s=>s.replace(/[,\t]$/,'').replace(/^"|"$/g,'').trim());
    const en=c.find(s=>/^[a-z'-]{2,}$/i.test(s)&&!/^english$/i.test(s));
    if(en)n+=add(en,c.find(s=>/[\u4e00-\u9fff]/.test(s)&&!/^(英文|中文)/.test(s)))}
- save();alert(`新增了 ${n} 個單字`+(n?'':'。請確認檔案是上述格式'))}
+ save();fill();alert(`新增了 ${n} 個單字`+(n?'':'。請確認檔案是上述格式'))}
 document.onclick=e=>{
  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
- if(d.v){view=d.v;render()}
+ if(d.v){view=d.v;q='';render()}
  else if(d.say)say(words[d.say].w);
- else if(b.id==='addb'){if(add($('nw').value)){save();render()}else alert('請輸入尚未收錄的單一英文單字')}
- else if(d.edit){const x=words[d.edit],zh=prompt('中文意思',x.zh);if(zh!==null)x.zh=zh;const t=prompt('字根筆記',x.note);if(t!==null)x.note=t;save();render(view==='review')}
+ else if(b.id==='addb')submit();
+ else if(d.edit){const x=words[d.edit];for(const[k,l]of[['zh','中文意思'],['topic','主題分類'],['note','筆記（字根、混成字等）']]){const t=prompt(l,x[k]||'');if(t===null)break;x[k]=t.trim()}save();render(view==='review')}
  else if(d.del&&confirm('刪除這個單字？')){words.splice(d.del,1);save();render()}
  else if(b.id==='show')render(true);
- else if(d.ans){const x=words.filter(x=>x.due<=Date.now()).sort((a,b)=>b.n-a.n)[0];x.box=+d.ans?Math.min(x.box+1,5):0;x.due=Date.now()+[0,1,3,7,14,30][x.box]*864e5+6e5;save();render()}
+ else if(b.id==='again'){words.forEach(x=>x.seen='');save();render()}
+ else if(d.ans){const x=queue()[0];if(+d.ans){x.seen=today();x.due=Date.now()}else x.due=Date.now()+1;save();render()}
  else if(b.id==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(words)],{type:'application/json'}));a.download='words-backup.json';a.click()}};
-document.oninput=e=>{if(e.target.id==='find'){q=e.target.value.toLowerCase();list()}};
-document.onchange=async e=>{if(e.target.id!=='file')return;const f=e.target.files[0];try{importText(await f.text(),f.name.toLowerCase())}catch(err){alert('無法讀取這個檔案')}};
+document.oninput=e=>{if(e.target.id==='nw'){q=e.target.value.trim().toLowerCase();list()}};
+document.onkeydown=e=>{if(e.target.id==='nw'&&e.key==='Enter'&&!e.isComposing)submit()};
+document.addEventListener('toggle',e=>{const w=e.target.dataset.w;if(e.target.open)open=w;else if(open===w)open=''},true);
+document.onchange=async e=>{const t=e.target;if(t.id==='ft'){topic=t.value;list()}else if(t.id==='fp'){prefix=t.value;list()}
+ else if(t.id==='file'){const f=t.files[0];try{importText(await f.text(),f.name.toLowerCase())}catch(err){alert('無法讀取這個檔案')}}};
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
-render();
+render();fill();
 </script></body></html>
