@@ -83,11 +83,12 @@ async function fillZh(){
   save();if(view==='list')list()}
  return true}
 async function quick(){
- const a=words.filter(x=>!x.level||!x.pos).reverse(),P={n:'noun',v:'verb',adj:'adjective',adv:'adverb'};
+ const a=words.filter(x=>!x.level||!x.pos||!x.alt).reverse(),P={n:'noun',v:'verb',adj:'adjective',adv:'adverb'};
  for(let i=0;i<a.length;i+=6){
   await Promise.all(a.slice(i,i+6).map(async x=>{try{
    const f=await J('https://api.datamuse.com/words?md=fp&max=1&sp='+encodeURIComponent(x.w)),tags=f[0]&&f[0].word===x.w&&f[0].tags||[],n=+(tags.find(t=>t.startsWith('f:'))||'f:0').slice(2);
    x.pos=tags.map(t=>P[t]).filter(Boolean);
+   if(!x.alt)try{const r=await J('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=bd&q='+encodeURIComponent(x.w));x.alt=await Promise.all((r[1]||[]).map(async p=>[p[0],await Promise.all(p[1].slice(0,5).map(tw))]))}catch(e){}
    if(!x.level)x.level=n?'≈'+(n>=100?'A1':n>=50?'A2':n>=20?'B1':n>=8?'B2':n>=2?'C1':'C2'):'未分級'}catch(e){}}));
   save();if(view==='list')list()}}
 async function fill(){
@@ -143,7 +144,7 @@ function forms(x){const w=x.w;if(!posOf(x).includes('verb')||/(ing|ed)$/.test(w)
  if(!f){const p=/e$/.test(w)?w+'d':/[^aeiou]y$/.test(w)?w.slice(0,-1)+'ied':/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(w)?w+w.slice(-1)+'ed':w+'ed';f=[p,p]}
  return`<div><small>三態 ${esc([w,...f].join(' – '))}</small></div>`}
 const junk=x=>!/[aeiouy]/.test(x.w)||x.w.length<3&&!/^(am|an|as|at|be|by|do|go|he|if|in|is|it|me|my|no|of|on|or|so|to|up|us|we|ox|hi|oh)$/.test(x.w)||(x.zh||'').toLowerCase()===x.w||!!(x.d&&x.d.def&&x.d.def.length&&x.d.def.every(t=>/abbreviation|initialism|acronym|surname|given name|misspelling/i.test(t)));
-const sift=()=>{retopic();words.forEach(x=>{if(!x.user&&x.ok!==false&&junk(x))x.ok=false});save()};
+const sift=()=>{fixZh();retopic();words.forEach(x=>{if(!x.user&&x.ok!==false&&junk(x))x.ok=false});save()};
 let topic='',prefix='',open='';
 let editing='';
 function editForm(x,i){
@@ -151,13 +152,16 @@ function editForm(x,i){
  const inp=(id,v)=>`<input id="${id}" value="${esc(v||'')}" style="width:100%;box-sizing:border-box">`;
  return`<div class="sec">中文意思${inp('ezh',x.zh)}<div class="row">主題 ${sel('etopic',[...TOPIC.map(t=>t[0]),'未分類'],x.topic||'未分類')}</div><div class="row">分級 ${sel('elevel',['A1','A2','B1','B2','C1','C2','未分級'],x.level||'未分級')}</div>補充中文${inp('enote',x.note)}補充英文${inp('een',x.en)}<div class="row"><button class="on" data-ok="${i}">儲存</button><button id="ecancel">取消</button></div></div>`}
 const refresh=()=>view==='list'||view==='star'?list():render(view==='review');
+const meanings=(x,i)=>x.alt&&x.alt.length?`<div class="sec"><b>其他意思（點一下設為主要中文）</b>${x.alt.map(([p,a])=>`<div><small>${esc(POS[p]||p)}</small></div><div class="row">${a.map(t=>`<button data-use="${i}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>`).join('')}</div>`:'';
+const FIX={mantle:'地函',crust:'地殼',dioxide:'二氧化物',lithosphere:'岩石圈',asthenosphere:'軟流圈',respiratory:'呼吸的',liquid:'液體',solid:'固體',core:'核心',amplitude:'振幅'};
+const fixZh=()=>words.forEach(x=>{if(FIX[x.w]&&!x.zm){x.zh=FIX[x.w];x.zm=true}});
 function card(x){
  const d=x.d,i=words.indexOf(x);
  return `<div class="w"><details data-w="${esc(x.w)}" ${open===x.w?'open':''}><summary><div class="word">${esc(x.w)} <small>${esc(x.level||'')}</small></div><div><small>${esc(posOf(x).map(p=>POS[p]||p).join(' ／ '))||'詞性取得中'}</small></div><div>${esc(x.zh||'尚未取得中文')}</div>${forms(x)}${x.note?`<div>${esc(x.note)}</div>`:''}${x.en?`<div>${esc(x.en)}</div>`:''}</summary>
 <small>${d?esc(d.ipa):''}</small>
 ${d&&d.def?'<div><b>English</b>'+d.def.filter((t,i,a)=>!a.some((u,j)=>j!==i&&t.startsWith(u.replace(/\.$/,''))&&(u.length<t.length||j<i))).map(t=>`<p>${esc(t)}</p>`).join('')+'</div>':''}
 ${d?line('同義',d.syn)+line('反義',d.ant)+line('易混淆字',confus(x.w,d.like))+(d.ex.length?'<div class="sec"><b>經典例句</b></div>':'')+d.ex.map(([e,z])=>`<p>${esc(e)}<br><small>${esc(z)}</small></p>`).join(''):''}
-${x.ctx?`<div class="sec"><b>原句</b><div>${esc(x.ctx)}</div></div>`:''}${family(x)}<div class="row"><button data-mean="${i}">更多中文意思</button></div>${related(x.w)}${chips(x.w)}${d?line('常接介系詞',/verb|adjective/.test(posOf(x))?d.prep.slice(0,3):[])+line('搭配詞',colloc(d.col))+line('複合／衍生字',d.comp):''}${line('發音字母組合',SOUND.filter(([k])=>x.w.includes(k)).map(a=>a.join(' ')))}
+${x.ctx?`<div class="sec"><b>原句</b><div>${esc(x.ctx)}</div></div>`:''}${family(x)}${meanings(x,i)}${related(x.w)}${chips(x.w)}${d?line('常接介系詞',/verb|adjective/.test(posOf(x))?d.prep.slice(0,3):[])+line('搭配詞',colloc(d.col))+line('複合／衍生字',d.comp):''}${line('發音字母組合',SOUND.filter(([k])=>x.w.includes(k)).map(a=>a.join(' ')))}
 </details><div class="row"><button data-say="${i}" aria-label="發音">🔊</button><button data-star="${i}" class="${x.star?'st':''}" aria-label="星號">${x.star?'★':'☆'}</button><button data-edit="${i}">edit</button><button data-del="${i}">delete</button></div>${editing===x.w?editForm(x,i):''}</div>`}
 let sort='n',level='',pos='',how='in',cand=[],chosen=[],zhq='';
 const CJK=/[\u4e00-\u9fff]/;
@@ -296,8 +300,12 @@ function stats(){const d=new Date(),n=()=>log[d.toDateString()]||0,week=[];let s
  d.setTime(Date.now());if(!n())d.setDate(d.getDate()-1);while(n()){streak++;d.setDate(d.getDate()-1)}
  return`<div class="w"><b>今天 ${log[today()]||0} 字，連續 ${streak} 天</b>${week.join('')}</div>`+line('最常答錯',act().filter(x=>x.wrong).sort((a,b)=>b.wrong-a.wrong).slice(0,10).map(x=>`${x.w}（${x.wrong} 次）`))}
 const rootOf=w=>{const r=split(w).find(a=>a[0]==='r');return r&&r[1]};
-const family=x=>{const r=x.w.length>4&&rootOf(x.w);return r?line('同字根的單字 '+r,act().filter(v=>v!==x&&v.w.length>4&&rootOf(v.w)===r).slice(0,6).map(v=>v.w)):''};
-let shotText=[];
+const bare=w=>w.replace(/^(un|in|im|re|dis|non|mis|pre)/,'').replace(/(ations?|tion|ory|ness|ment|able|ible|ity|ful|less|ous|ive|ally|al|ing|ed|er|ly|s|e|y)$/,'');
+const family=x=>{const r=x.w.length>4&&rootOf(x.w),b=bare(x.w),a=act().filter(v=>v!==x&&v.w.length>3&&(b.length>3&&bare(v.w)===b||r&&v.w.length>4&&rootOf(v.w)===r)).slice(0,8);
+ return a.length?`<div class="sec"><b>相關單字</b><div class="row">${a.map(v=>`<button data-goto="${esc(v.w)}">${esc(v.w)} ${esc(v.zh||'')}</button>`).join('')}</div></div>`:''};
+let shotText=[],phTab='common';
+const phrasePage=()=>`<div class="row"><button class="${phTab==='common'?'on':''}" data-ph="common">常用片語</button><button class="${phTab==='mine'?'on':''}" data-ph="mine" style="margin-left:auto">★ 收藏庫</button></div>`+(phTab==='common'?phrases():`<div class="row"><input id="phin" placeholder="輸入片語後按 Enter" autocapitalize="off"><button id="phadd">收藏</button></div>`+(act().filter(x=>x.w.includes(' ')).map(card).join('')||'<p>還沒有收藏的片語。</p>'));
+function addPhrase(){const w=$('phin').value.trim().toLowerCase().replace(/\s+/g,' ');if(!w.includes(' ')){alert('請輸入兩個字以上的英文片語');return}add(w);const x=words.find(v=>v.w===w);if(!x){alert('只能輸入英文');return}x.ok=x.user=true;save();render();fill()}
 function render(show){
  const voc=['list','star','cmp'].includes(view);$('page').value=voc?'list':view;$('page').style.display=view==='set'||view==='photo'?'none':'';$('sort').style.display=voc?'':'none';document.querySelector&&(document.querySelector('nav').style.display=voc?'':'none');
  document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.v===view?'on':'');
@@ -309,7 +317,7 @@ function render(show){
  else if(view==='photo'){v.innerHTML='<div id="picker"></div><div id="page"></div>';picker();showPage()}
  else if(view==='idiom')v.innerHTML=`<input id="pq" placeholder="搜尋諺語（英文或中文）" autocapitalize="off" value="${esc(pq)}" style="width:100%;box-sizing:border-box"><div id="pl">${idioms()}</div>`;
  else if(view==='pending')v.innerHTML=pending();
- else if(view==='phrase')v.innerHTML='<h3>我的片語</h3><small>在 Vocabulary 輸入片語即可收藏</small>'+act().filter(x=>x.w.includes(' ')).map(card).join('')+'<h3>常用片語</h3>'+phrases();
+ else if(view==='phrase')v.innerHTML=phrasePage();
  else if(view==='stats')v.innerHTML=stats();
  else if(view==='debate')v.innerHTML=debate();
  else if(view==='set')v.innerHTML=setView();
@@ -340,7 +348,7 @@ let ui={},range='';try{ui=JSON.parse(localStorage.getItem('ui'))||{}}catch(e){}
 function paintUI(){const r=document.documentElement&&document.documentElement.style;if(!r)return;for(const k of['bg','ink'])ui[k]?r.setProperty('--'+k,ui[k]):r.removeProperty('--'+k);document.body.style.zoom=ui.size||1}
 const dataView='<p>支援 Google Takeout 的「我的活動」(JSON 或 HTML)、翻譯匯出的 CSV，以及本 App 的備份檔。壓縮檔請先解開。</p><input type="file" id="file" accept=".json,.html,.csv,.tsv,.txt"><div class="row"><button id="exp">匯出備份</button></div>';
 const opt=(id,a)=>`<select id="${id}">${a.map(([v,n])=>`<option value="${v}" ${ui[id]===v?'selected':''}>${n}</option>`).join('')}</select>`;
-const setView=()=>`<p>字體大小 <select id="size">${[[1,'標準'],[1.15,'大'],[1.3,'特大']].map(([v,n])=>`<option value="${v}" ${ui.size==v?'selected':''}>${n}</option>`).join('')}</select></p><p>背景顏色 <input type="color" id="bg" value="${ui.bg||'#f3f6f8'}"></p><p>字體顏色 <input type="color" id="ink" value="${ui.ink||'#17263a'}"></p><p>口音 ${opt('accent',[['en-US','美式'],['en-GB','英式']])}</p><p>語速 ${opt('rate',[['.85','標準'],['.6','慢速']])}</p><p>每日複習 ${opt('daily',[['0','全部'],['20','20 字'],['50','50 字']])}</p><button id="uireset">恢復預設</button><h3>匯入與備份</h3>${dataView}`;
+const setView=()=>`<p>字體大小 <select id="size">${[[1,'標準'],[1.15,'大'],[1.3,'特大']].map(([v,n])=>`<option value="${v}" ${ui.size==v?'selected':''}>${n}</option>`).join('')}</select></p><p>背景顏色 <input type="color" id="bg" value="${ui.bg||'#f3f6f8'}"></p><p>字體顏色 <input type="color" id="ink" value="${ui.ink||'#17263a'}"></p><p>口音 ${opt('accent',[['en-US','美式'],['en-GB','英式']])}</p><p>語速 ${opt('rate',[['.85','標準'],['.6','慢速']])}</p><p>每日複習 ${opt('daily',[['0','全部'],['20','20 字'],['50','50 字']])}</p><button id="uireset">恢復預設</button><p>版本 ${VER} <button id="checkup">檢查更新</button></p><h3>匯入與備份</h3>${dataView}`;
 const PHRASES='look forward to|期待,take care of|照顧,give up|放棄,find out|查明,come up with|想出,put off|延期,run out of|用完,get along with|與…相處,depend on|取決於,as a result|因此,in spite of|儘管,on behalf of|代表,take part in|參加,be used to|習慣於,make up for|彌補,point out|指出,carry out|執行,set up|建立,turn down|拒絕,look into|調查'.split(',').map(p=>p.split('|'));
 const phrases=()=>PHRASES.map(([e,z],k)=>`<div class="w"><b>${e}</b><br>${z}<div class="row"><button data-phrase="${k}">🔊</button><button data-save="${k}">收藏</button></div></div>`).join('');
 let topicText='';
@@ -352,8 +360,9 @@ async function backupFile(){
  const f=new File([JSON.stringify(words)],'words-backup.json',{type:'application/json'}),done=()=>{ui.bak=Date.now();try{localStorage.setItem('ui',JSON.stringify(ui))}catch(e){}};
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});done()}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();done()}
-const VER='24';
-async function checkUpdate(){try{const t=await (await fetch('index.html?check=1',{cache:'no-store'})).text(),m=t.match(/const VER='(\d+)'/);if(m&&+m[1]>+VER)$('upd').innerHTML='<button class="on" id="update">有新版本，點此更新</button>'}catch(e){}}
+const VER='25';
+async function checkUpdate(tell){try{const t=await (await fetch('index.html?check=1',{cache:'no-store'})).text(),m=t.match(/const VER='(\d+)'/);if(m&&+m[1]>+VER)$('upd').innerHTML='<button class="on" id="update" style="position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:9">有新版本，點此更新</button>';else if(tell)alert('已是最新版本')}catch(e){if(tell)alert('無法檢查，請確認網路')}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 function submit(){
  const w=$('nw').value.trim().toLowerCase();if(CJK.test(w)){zhLookup(w);return}add(w);
  const hit=words.find(x=>x.w===w);if(!hit){alert('請輸入英文單字或片語');return}hit.ok=hit.user=true;
@@ -365,7 +374,7 @@ function fromActivity(t){
  return k?add(k[1]):0}
 function importText(text,name){
  let n=0;
- if(name.endsWith('.json')){const d=JSON.parse(text);for(const e of d){if(e.w){const k=add(e.w,e.zh,e.n);if(k)Object.assign(words[words.length-1],{note:e.note||'',topic:e.topic,d:e.d,star:e.star,ctx:e.ctx,wrong:e.wrong,tm:e.tm,tv:e.tv,user:e.user,en:e.en,ok:e.ok,t:e.t,level:e.level});n+=k}else{stamp=Date.parse(e.time)||0;n+=fromActivity(e.title||'');stamp=undefined}}}
+ if(name.endsWith('.json')){const d=JSON.parse(text);for(const e of d){if(e.w){const k=add(e.w,e.zh,e.n);if(k)Object.assign(words[words.length-1],{note:e.note||'',topic:e.topic,d:e.d,star:e.star,alt:e.alt,zm:e.zm,ctx:e.ctx,wrong:e.wrong,tm:e.tm,tv:e.tv,user:e.user,en:e.en,ok:e.ok,t:e.t,level:e.level});n+=k}else{stamp=Date.parse(e.time)||0;n+=fromActivity(e.title||'');stamp=undefined}}}
  else if(name.endsWith('.html'))new DOMParser().parseFromString(text,'text/html').querySelectorAll('.content-cell').forEach(c=>{
    const a=c.querySelector('a');if(a)n+=fromActivity(c.firstChild.textContent.trim()+' '+a.textContent.trim())});
  else for(const line of text.split(/\r?\n/)){
@@ -391,6 +400,11 @@ document.onclick=e=>{
  else if(d.save){const[e,z]=PHRASES[d.save],w=e.toLowerCase().replace('…','').trim();add(w,z);const x=words.find(v=>v.w===w);if(x){x.ok=x.user=true;save();b.textContent='已收藏'}}
  else if(d.mean){const x=words[d.mean];tr0(x.w).then(a=>{const t=prompt((a||'查無其他意思')+'\n\n要使用的中文：',x.zh);if(t){x.zh=t.trim();save();render(view==='review')}}).catch(()=>alert('需要網路'))}
  else if(b.id==='delpend'){if(confirm('刪除全部待確認的詞？')){words=words.filter(x=>x.ok!==false);save();render()}}
+ else if(d.ph){phTab=d.ph;render()}
+ else if(b.id==='phadd')addPhrase()
+ else if(d.use){const x=words[d.use];x.zh=d.t;x.zm=true;save();refresh()}
+ else if(d.goto){view='list';q=open=d.goto;topic=prefix=level=pos='';render();window.scrollTo&&window.scrollTo(0,0)}
+ else if(b.id==='checkup'){checkUpdate(true)}
  else if(d.idiom)say(IDIOMS[d.idiom][0])
  else if(d.keep){words[d.keep].ok=words[d.keep].user=true;save();render();fill()}
  else if(d.qm){mode=d.qm;right=total=0;next()}
@@ -401,7 +415,7 @@ document.onclick=e=>{
  else if(d.say)say(words[d.say].w);
  else if(b.id==='addb')submit();
  else if(d.edit){const w=words[d.edit].w;editing=editing===w?'':w;refresh()}
- else if(d.ok){const x=words[d.ok],t=$('etopic').value;if(t!==(x.topic||'未分類'))x.tm=true;x.topic=t;x.level=$('elevel').value;x.zh=$('ezh').value.trim();x.note=$('enote').value.trim();x.en=$('een').value.trim();editing='';save();refresh()}
+ else if(d.ok){const x=words[d.ok],t=$('etopic').value;if(t!==(x.topic||'未分類'))x.tm=true;x.topic=t;x.level=$('elevel').value;x.zh=$('ezh').value.trim();x.zm=true;x.note=$('enote').value.trim();x.en=$('een').value.trim();editing='';save();refresh()}
  else if(b.id==='ecancel'){editing='';refresh()}
  else if(d.del&&confirm('刪除這個單字？')){words.splice(d.del,1);save();render()}
  else if(b.id==='show')render(true);
@@ -409,7 +423,7 @@ document.onclick=e=>{
  else if(d.ans){const x=queue()[0];if(+d.ans){x.seen=today();x.due=Date.now();log[today()]=(log[today()]||0)+1;try{localStorage.setItem('log',JSON.stringify(log))}catch(e){}save()}else miss(x);render()}
  else if(b.id==='exp'){backupFile()}};
 document.oninput=e=>{if(e.target.id==='pq'){pq=e.target.value.trim().toLowerCase();$('pl').innerHTML=idioms()}if(e.target.id==='cq'){cq=e.target.value.trim().toLowerCase();cmpList()}if(e.target.id==='txt')text=e.target.value;if(e.target.id==='nw'){q=e.target.value.trim().toLowerCase();list()}};
-document.onkeydown=e=>{if(e.target.id==='motion'&&e.key==='Enter'){topicText=e.target.value.trim();render();return}if(e.target.id==='cq'&&e.key==='Enter'&&!e.isComposing){const w=cq;add(w);if(words.some(x=>x.w===w)){words.find(x=>x.w===w).ok=true;save();cq='';if(!cmp.includes(w))toggleCmp(w);fill()}return}if(e.target.id==='spell'&&e.key==='Enter'&&!e.isComposing){typed();return}if(e.target.id==='nw'&&e.key==='Enter'&&!e.isComposing)submit()};
+document.onkeydown=e=>{if(e.target.id==='phin'&&e.key==='Enter'&&!e.isComposing){addPhrase();return}if(e.target.id==='motion'&&e.key==='Enter'){topicText=e.target.value.trim();render();return}if(e.target.id==='cq'&&e.key==='Enter'&&!e.isComposing){const w=cq;add(w);if(words.some(x=>x.w===w)){words.find(x=>x.w===w).ok=true;save();cq='';if(!cmp.includes(w))toggleCmp(w);fill()}return}if(e.target.id==='spell'&&e.key==='Enter'&&!e.isComposing){typed();return}if(e.target.id==='nw'&&e.key==='Enter'&&!e.isComposing)submit()};
 document.addEventListener('toggle',e=>{const w=e.target.dataset.w;if(e.target.open)open=w;else if(open===w)open=''},true);
 document.onchange=async e=>{const t=e.target;if(t.id==='page'){if(rec)rec.stop();view=t.value;q='';render()}else if(t.id==='range'){range=t.value;next()}else if(['size','bg','ink','accent','rate','daily'].includes(t.id)){ui[t.id]=t.value;try{localStorage.setItem('ui',JSON.stringify(ui))}catch(e){}paintUI()}else if(t.id==='sort'){sort=t.value;if($('items'))list()}else if(t.id==='fh'){how=t.value;list()}else if(t.id==='fl'){level=t.value;list()}else if(t.id==='fs'){pos=t.value;list()}else if(t.id==='photo'){if(t.files[0]){const f=t.files[0];view='photo';render();ocr(f)}t.value=''}else if(t.id==='ft'){topic=t.value;list()}else if(t.id==='fp'){prefix=t.value;list()}
  else if(t.id==='file'){const f=t.files[0];try{importText(await f.text(),f.name.toLowerCase())}catch(err){alert('無法讀取這個檔案')}}};
