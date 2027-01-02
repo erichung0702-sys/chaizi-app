@@ -47,7 +47,12 @@ function add(w,zh,n=1){
 let filling=false;
 const J=u=>fetch(u).then(r=>r.ok?r.json():r.status===404?[]:Promise.reject());
 const tr=t=>J('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-TW&dt=t&q='+encodeURIComponent(t)).then(r=>r[0].map(a=>a[0]).join(''));
-const TOPIC=[['飲食',/food|eat|drink|fruit|cook|meal/],['人物與關係',/person|someone|friend|family/],['工作與商業',/business|work|money|company|trade/],['自然與動物',/animal|plant|weather|water|earth/],['學習與思考',/learn|study|school|know|think|idea/],['情緒與性格',/feel|emotion|happy|sad|angry/],['旅行與地點',/travel|place|road|city|vehicle/],['健康與身體',/body|health|disease|medic/],['科技',/computer|machine|electr|internet/]];
+const TOPIC=[["物理", "physics?|force|energy|velocity|electric\\w*|magnet\\w*|wave|quantum|momentum", "物理|能量|速度|磁|電壓|振幅", "amplitude gravity friction mass density pressure voltage"], ["化學", "chemi\\w+|atoms?|molecul\\w+|compound|acid|oxide|reaction|solution", "化學|氧化|元素|分子|酸", "oxygen hydrogen carbon dioxide liquid solid gas alkali catalyst"], ["地球科學", "geolog\\w+|earth'?s|rocks?|volcan\\w+|tectonic|mineral|ocean floor", "地質|地殼|板塊|岩|地震", "lithosphere asthenosphere mantle crust core continental oceanic fossil erosion"], ["天文", "astronom\\w+|planets?|stars?|galax\\w+|orbit|spacecraft", "天文|行星|宇宙|太空", "astronaut comet meteor nebula"], ["數學", "mathemati\\w+|geometry|algebra|equation|numbers?|angle", "數學|幾何|函數|方程", "fraction ratio triangle parallel percentage"], ["生物", "biolog\\w+|cells?|organism|genes?|species", "細胞|基因|生物", "enzyme protein bacteria sperm evolution"], ["動物", "animals?|mammal|birds?|fish|insect|reptile", "動物|鳥|魚|蟲", "falcon tiger dolphin"], ["植物", "plants?|trees?|flowers?|leaf|fruit tree", "植物|花|樹", "bamboo moss"], ["天氣", "weather|rain|storm|wind|climate|temperature", "天氣|氣候|雨|風暴", "sunny cloudy typhoon"], ["飲食", "food|eat\\w*|drink\\w*|cook\\w*|meal|dish|fruit|vegetable|flavou?r", "食|飲|菜|餐|烹", "bread noodle beverage delicious"], ["穿著", "cloth\\w*|garment|wear|worn|fabric|shoes?", "衣|服裝|鞋|帽|褲|裙", "apron jacket sneaker"], ["個性", "character|personality|disposition|tending to|inclined", "個性|性格|勤|誠實|慷慨", "honest generous diligent stubborn humble ambitious independent"], ["情緒", "emotion\\w*|feeling|happy|sad|anger|angry|fear", "情緒|快樂|悲|怒|焦慮", "anxious delight grief"], ["身體", "body|organ|limb|bone|muscle|skin", "身體|器官|骨|肌", "wrist ankle lung"], ["醫療健康", "medic\\w+|disease|illness|symptom|doctor|treatment|health", "醫|病|藥|症", "vaccine surgery"], ["人物關係", "family|friend|relative|married|parent|child", "家人|朋友|親戚|婚", "sibling spouse"], ["職業工作", "profession|occupation|employ\\w+|job|person who works", "職業|員|師|工作", "engineer lawyer chef"], ["商業金融", "business|money|trade|financ\\w+|market|company|econom\\w+", "商|金融|市場|價", "bestseller invest profit"], ["法律政治", "laws?|legal|court|government|politic\\w+|election", "法律|政府|政治|選舉", "congress policy"], ["軍事", "military|weapons?|army|war|missile|combat", "軍|武器|戰|飛彈", "fleet stockpile"], ["科技電腦", "computer|software|internet|digital|electronic|machine", "電腦|網路|科技|程式", "algorithm robot"], ["交通旅行", "vehicle|travel\\w*|transport|journey|aircraft|ship|road", "交通|旅|車|航", "voyage luggage"], ["地點建築", "building|room|city|town|place where|structure", "建築|城市|地點", "cathedral bridge"], ["居家用品", "furniture|household|kitchen|container|tool used", "家具|用具|器具", "sofa blanket"], ["藝術音樂", "music\\w*|art\\w*|paint\\w*|song|instrument|literature|theat\\w+", "藝術|音樂|畫|詩", "curate melody sculpture"], ["運動休閒", "sports?|games?|play\\w*|athlet\\w+|competition|hobby", "運動|遊戲|比賽", "adventure marathon"], ["學校學習", "school|stud(y|ies|ent)|learn\\w*|teach\\w*|exam|education", "學校|學習|考試|課", "syllabus lecture"], ["時間", "period of time|years?|months?|days?|hour|season", "時間|日期|季", "decade annual hourly timer"]].map(([n,e,z,w])=>[n,new RegExp('\\b('+e+')\\b','gi'),new RegExp(z),w.split(' ')]);
+const OLD=['飲食','人物與關係','工作與商業','自然與動物','學習與思考','情緒與性格','旅行與地點','健康與身體','科技','未分類'];
+function classify(x){const def=(x.d&&x.d.def||[]).slice(0,2),t=def.join(' '),forms=[x.w,x.w.replace(/s$/,'')];let best='未分類',top=1;
+ for(const[n,re,zh,w]of TOPIC){let v=forms.some(f=>w.includes(f))?10:0;v+=((def[0]||'').match(re)||[]).length*2+((def[1]||'').match(re)||[]).length;if(zh.test(x.zh||''))v+=2;if(new RegExp('^\\(([^)]*)\\b('+re.source.slice(3,-3)+')\\b','i').test(def[0]||''))v+=5;if(v>top){top=v;best=n}}
+ return best}
+const retopic=()=>words.forEach(x=>{if(!x.tm&&(!x.topic||x.tv!==2&&OLD.includes(x.topic)||x.tv===2)){x.topic=classify(x);x.tv=2}});
 async function enrich(x){
  const w=encodeURIComponent(x.w),M='https://api.datamuse.com/words?';
  const res=await Promise.allSettled([J('https://api.dictionaryapi.dev/api/v2/entries/en/'+w),...['rel_syn='+w,'rel_ant='+w,'sl='+w,'rel_bga='+w+'&max=30','rel_jjb='+w,'rel_jja='+w,'sp='+w+'?*&max=12','sp=*?'+w+'&max=8'].map(p=>J(M+(p.includes('max=')?p:p+'&max=8')))]);
@@ -60,7 +65,6 @@ async function enrich(x){
  const prep=W(next).filter(v=>/^(to|of|in|on|at|for|with|from|about|by|into|over|upon|as|against|between|up|out|off)$/.test(v));
  if(dicOk&&x.ok===undefined)x.ok=dic.length>0;
  x.d={def:dicOk?defs.slice(0,3).map(d=>d.definition):undefined,pos:uniq(ms.map(m=>m.partOfSpeech)),ipa:(dic[0]&&dic[0].phonetic)||'',syn:uniq([...W(syn),...ms.flatMap(m=>m.synonyms||[])]),ant:uniq([...W(ant),...ms.flatMap(m=>m.antonyms||[])]),like:uniq(W(like)),prep,col:uniq([...W(next).filter(v=>/^[a-z]{3,}$/.test(v)&&!prep.includes(v)).map(v=>x.w+' '+v),...W(adj).map(v=>v+' '+x.w),...W(noun).map(v=>x.w+' '+v)]),comp:uniq([...W(pre),...W(post)]).filter(v=>v.length>x.w.length+2),ex:ex.map((e,i)=>[e,exz[i]])};
- if(!x.topic){const t=TOPIC.find(([,r])=>r.test(defs.slice(0,2).map(d=>d.definition).join(' ')));x.topic=t?t[0]:'未分類'}
  return true}
 const status=t=>{$('status').textContent=t};
 const backup=t=>J('https://api.mymemory.translated.net/get?langpair=en|zh-TW&q='+encodeURIComponent(t)).then(r=>{if(r.responseStatus!=200)throw Error(r.responseStatus);return tw(r.responseData.translatedText)});
@@ -139,7 +143,7 @@ function forms(x){const w=x.w;if(!posOf(x).includes('verb')||/(ing|ed)$/.test(w)
  if(!f){const p=/e$/.test(w)?w+'d':/[^aeiou]y$/.test(w)?w.slice(0,-1)+'ied':/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(w)?w+w.slice(-1)+'ed':w+'ed';f=[p,p]}
  return`<div><small>三態 ${esc([w,...f].join(' – '))}</small></div>`}
 const junk=x=>!/[aeiouy]/.test(x.w)||x.w.length<3&&!/^(am|an|as|at|be|by|do|go|he|if|in|is|it|me|my|no|of|on|or|so|to|up|us|we|ox|hi|oh)$/.test(x.w)||(x.zh||'').toLowerCase()===x.w||!!(x.d&&x.d.def&&x.d.def.length&&x.d.def.every(t=>/abbreviation|initialism|acronym|surname|given name|misspelling/i.test(t)));
-const sift=()=>{words.forEach(x=>{if(!x.user&&x.ok!==false&&junk(x))x.ok=false});save()};
+const sift=()=>{retopic();words.forEach(x=>{if(!x.user&&x.ok!==false&&junk(x))x.ok=false});save()};
 let topic='',prefix='',open='';
 function card(x){
  const d=x.d,i=words.indexOf(x);
@@ -336,7 +340,7 @@ function fromActivity(t){
  return k?add(k[1]):0}
 function importText(text,name){
  let n=0;
- if(name.endsWith('.json')){const d=JSON.parse(text);for(const e of d){if(e.w){const k=add(e.w,e.zh,e.n);if(k)Object.assign(words[words.length-1],{note:e.note||'',topic:e.topic,d:e.d,star:e.star,user:e.user,en:e.en,ok:e.ok,t:e.t,level:e.level});n+=k}else{stamp=Date.parse(e.time)||0;n+=fromActivity(e.title||'');stamp=undefined}}}
+ if(name.endsWith('.json')){const d=JSON.parse(text);for(const e of d){if(e.w){const k=add(e.w,e.zh,e.n);if(k)Object.assign(words[words.length-1],{note:e.note||'',topic:e.topic,d:e.d,star:e.star,tm:e.tm,tv:e.tv,user:e.user,en:e.en,ok:e.ok,t:e.t,level:e.level});n+=k}else{stamp=Date.parse(e.time)||0;n+=fromActivity(e.title||'');stamp=undefined}}}
  else if(name.endsWith('.html'))new DOMParser().parseFromString(text,'text/html').querySelectorAll('.content-cell').forEach(c=>{
    const a=c.querySelector('a');if(a)n+=fromActivity(c.firstChild.textContent.trim()+' '+a.textContent.trim())});
  else for(const line of text.split(/\r?\n/)){
@@ -367,7 +371,7 @@ document.onclick=e=>{
  else if(b.id==='qnext')next()
  else if(d.say)say(words[d.say].w);
  else if(b.id==='addb')submit();
- else if(d.edit){const x=words[d.edit];for(const[k,l]of[['zh','中文意思'],['topic','主題分類'],['level','CEFR 分級'],['note','補充中文'],['en','補充英文']]){const t=prompt(l,x[k]||'');if(t===null)break;x[k]=t.trim()}save();render(view==='review')}
+ else if(d.edit){const x=words[d.edit];for(const[k,l]of[['zh','中文意思'],['topic','主題分類'],['level','CEFR 分級'],['note','補充中文'],['en','補充英文']]){const t=prompt(l,x[k]||'');if(t===null)break;if(k==='topic'&&t.trim()!==(x[k]||''))x.tm=true;x[k]=t.trim()}save();render(view==='review')}
  else if(d.del&&confirm('刪除這個單字？')){words.splice(d.del,1);save();render()}
  else if(b.id==='show')render(true);
  else if(b.id==='again'){words.forEach(x=>x.seen='');save();render()}
