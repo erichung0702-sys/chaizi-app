@@ -97,16 +97,17 @@ async function fill(){
 let rec=null,text='',stopped=false;
 const recBtn=()=>rec?['stop','● 錄音中，按此停止']:stopped?['done','🎙 已停止，再錄一次']:['on','🎙 開始錄音'];
 const paint=()=>{if(view==='rec'){const[c,l]=recBtn();$('rec').className=c;$('rec').textContent=l}};
-const recView=()=>`<div class="row"><select id="lang"><option value="en-US">英文</option><option value="zh-TW">中文</option></select><button class="${recBtn()[0]}" id="rec">${recBtn()[1]}</button></div><textarea id="txt" rows="10" style="width:100%;box-sizing:border-box;font:inherit" placeholder="辨識的文字會出現在這裡，也可以用鍵盤麥克風聽寫">${esc(text)}</textarea><div class="row"><button id="savetxt">存成文字檔</button></div>`;
+const recView=()=>`<div class="row"><select id="lang"><option value="en-US">英文</option><option value="zh-TW">中文</option></select><button class="${recBtn()[0]}" id="rec">${recBtn()[1]}</button></div><textarea id="txt" rows="10" style="width:100%;box-sizing:border-box;font:inherit" placeholder="辨識的文字會出現在這裡，也可以用鍵盤麥克風聽寫">${esc(text)}</textarea><div class="row"><button id="reset">清除重錄</button><button id="savetxt">存成文字檔</button></div>`;
 function record(){
  if(rec){rec.stop();return}
  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!R){alert('這裡不支援錄音辨識。請點文字框，用鍵盤的麥克風聽寫。');return}
  const r=new R();r.lang=$('lang').value;r.continuous=true;r.interimResults=true;
- const base=text;
- r.onresult=e=>{let done='',live='';for(const a of e.results)if(a.isFinal)done+=a[0].transcript+'\n';else live+=a[0].transcript;text=base+done+live;if(view==='rec'){$('txt').value=text;$('txt').scrollTop=1e6}};
+ const base=text&&!text.endsWith('\n')?text+'\n':text;let heard=false;
+ setTimeout(()=>{if(rec===r&&!heard)status('還沒收到聲音。請清除重錄，或完全關掉 App 再開，也可用鍵盤麥克風')},6000);
+ r.onresult=e=>{heard=true;status('');let done='',live='';for(const a of e.results)if(a.isFinal)done+=a[0].transcript+'\n';else live+=a[0].transcript;text=base+done+live;if(view==='rec'){$('txt').value=text;$('txt').scrollTop=1e6}};
  r.onerror=e=>status('錄音辨識失敗（'+e.error+'），可改用鍵盤麥克風聽寫');
- r.onend=()=>{rec=null;stopped=true;paint()};
+ r.onend=()=>{r.onresult=r.onerror=r.onend=null;try{r.abort()}catch(e){}if(rec===r)rec=null;stopped=true;paint()};
  try{r.start();rec=r;paint();status('')}catch(e){status('無法開始錄音')}}
 async function saveTxt(){
  if(!text.trim())return;
@@ -128,7 +129,7 @@ function card(x){
 <div class="row"><button data-star="${i}">${x.star?'★ 已標星':'☆ 標星號'}</button><button data-say="${i}">聽發音</button> <small>${d?esc(d.ipa):''}</small></div>
 ${d&&d.def?'<div><b>English</b>'+d.def.map(t=>`<p>${esc(t)}</p>`).join('')+'</div>':''}
 ${d?line('同義',d.syn)+line('反義',d.ant)+line('形近／音近',d.like)+d.ex.map(([e,z])=>`<p>${esc(e)}<br><small>${esc(z)}</small></p>`).join(''):''}
-${chips(x.w)}${d?line('常接介系詞',d.prep)+line('搭配詞',d.col)+line('複合／衍生字',d.comp):''}${line('發音字母組合',SOUND.filter(([k])=>x.w.includes(k)).map(a=>a.join(' ')))}<small>${esc(x.note)}</small>
+${related(x.w)}${chips(x.w)}${d?line('常接介系詞',d.prep)+line('搭配詞',d.col)+line('複合／衍生字',d.comp):''}${line('發音字母組合',SOUND.filter(([k])=>x.w.includes(k)).map(a=>a.join(' ')))}<small>${esc(x.note)}</small>
 <div class="row"><button data-edit="${i}">編輯</button><button data-del="${i}">刪除</button></div></details></div>`}
 let sort='n',level='',pos='',how='in',cand=[],chosen=[],zhq='';
 const CJK=/[\u4e00-\u9fff]/;
@@ -152,7 +153,42 @@ async function ocr(file){
   cand=[...new Set((r.data.text.toLowerCase().match(/[a-z][a-z'-]+/g)||[]).filter(w=>w.length>2&&!/^(the|and|for|are|was|were|you|that|this|with|have|has|not|but)$/.test(w)))].slice(0,40);chosen=[];zhq='';picker(cand.length?'':'沒有辨識到英文，請拍清楚一點')}
  catch(e){picker('辨識失敗，請確認網路後再試')}}
 const today=()=>new Date().toDateString();
-const IDIOMS=`Break the ice|打破僵局|To start a conversation among people who do not know each other.
+const IDIOMS=`A blessing in disguise|因禍得福|Something bad that turns out to be good.
+Add fuel to the fire|火上加油|To make a bad situation worse.
+All ears|洗耳恭聽|Listening with full attention.
+At the drop of a hat|毫不猶豫|Immediately, without hesitation.
+Back to square one|回到原點|To start again from the beginning.
+Beat around the bush|拐彎抹角|To avoid saying something directly.
+Behind the scenes|在幕後|Happening out of public view.
+Bite off more than you can chew|貪多嚼不爛|To take on more than you can handle.
+Break a leg|祝你好運|A way to wish someone good luck.
+By heart|熟記|From memory.
+Cut corners|偷工減料|To do something cheaply or carelessly.
+Get cold feet|臨陣退縮|To become too nervous to act.
+Give it a shot|試試看|To try something.
+Go the extra mile|多盡一份力|To do more than is expected.
+Hang in there|撐下去|Do not give up.
+Keep an eye on|留意|To watch carefully.
+Learn the ropes|熟悉門道|To learn how a job is done.
+Make ends meet|勉強維持生計|To have just enough money to live.
+Miss the boat|錯失良機|To lose an opportunity.
+No pain, no gain|一分耕耘一分收穫|Effort is needed to succeed.
+On cloud nine|欣喜若狂|Extremely happy.
+Pull yourself together|振作起來|To calm down and regain control.
+See eye to eye|看法一致|To agree with someone.
+Sit on the fence|保持觀望|To avoid taking a side.
+Take it with a grain of salt|半信半疑|Not to believe something completely.
+The last straw|最後一根稻草|The final problem that makes someone give up.
+Time flies|光陰似箭|Time passes very quickly.
+A friend in need is a friend indeed|患難見真情|A true friend helps in hard times.
+Where there is a will, there is a way|有志者事竟成|Determination finds a solution.
+Easier said than done|說易行難|Harder to do than to talk about.
+Depend on it|毫無疑問|You can be sure of it.
+Two heads are better than one|三個臭皮匠勝過一個諸葛亮|Working together helps solve problems.
+Out of sight, out of mind|眼不見，心不念|People forget what they do not see.
+Strike while the iron is hot|打鐵趁熱|Act while there is a good chance.
+Look before you leap|三思而後行|Think before acting.
+Break the ice|打破僵局|To start a conversation among people who do not know each other.
 Piece of cake|輕而易舉|Something very easy to do.
 Hit the books|用功讀書|To study hard.
 Under the weather|身體不舒服|Feeling slightly ill.
@@ -172,6 +208,7 @@ Every cloud has a silver lining|黑暗中總有一線光明|Bad situations can b
 When in Rome, do as the Romans do|入境隨俗|Follow local customs.
 The early bird catches the worm|早起的鳥兒有蟲吃|Acting early brings an advantage.
 Don't judge a book by its cover|不要以貌取人|Appearance does not show true value.`.split('\n').map(l=>l.split('|'));
+const related=w=>{if(w.length<3||/^(the|and|you|for|are|was|not|but|can|one|all|than|with|your)$/.test(w))return'';const re=new RegExp('\\b'+w+'(s|es|ed|ing)?\\b','i'),a=IDIOMS.filter(i=>re.test(i[0])).slice(0,4);return a.length?'<div><b>相關諺語</b>'+a.map(([e,z])=>`<p>${e}<br><small>${z}</small></p>`).join('')+'</div>':''};
 const idioms=()=>IDIOMS.map(([e,z,d],k)=>`<div class="w"><b>${e}</b><br>${z}<br><small>${d}</small><div class="row"><button data-idiom="${k}">聽發音</button></div></div>`).join('');
 const pending=()=>{const a=words.filter(x=>x.ok===false);return a.length?`<p>字典查不到這 ${a.length} 個，確定是單字再加入。</p>`+a.map(x=>`<div class="w"><b>${esc(x.w)}</b> ${esc(x.zh||'')}<div class="row"><button class="on" data-keep="${words.indexOf(x)}">加入</button><button data-del="${words.indexOf(x)}">刪除</button></div></div>`).join(''):'<p>沒有待確認的詞。連網後會自動檢查。</p>'};
 const queue=()=>act().filter(x=>x.seen!==today()).sort((a,b)=>(a.due||0)-(b.due||0)||b.n-a.n);
@@ -233,6 +270,7 @@ document.onclick=e=>{
  else if(b.id==='addsel'){if(!chosen.length)return;chosen.forEach(w=>add(w,zhq));save();q='';cand=[];render();fill()}
  else if(b.id==='cancel'){cand=[];picker()}
  else if(b.id==='rec')record()
+ else if(b.id==='reset'){if(text&&!confirm('清除目前的文字？'))return;if(rec){rec.onresult=rec.onend=rec.onerror=null;rec.abort();rec=null}text='';stopped=false;status('');render()}
  else if(b.id==='savetxt')saveTxt()
  else if(d.idiom)say(IDIOMS[d.idiom][0])
  else if(d.keep){words[d.keep].ok=true;save();render();fill()}
