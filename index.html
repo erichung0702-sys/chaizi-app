@@ -161,13 +161,21 @@ async function ocr(file){
   cand=[...new Set(data.words.filter(w=>w.confidence>75).map(w=>w.text.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g,'')).filter(w=>/^[a-z][a-z'-]{2,}$/.test(w)&&!/^(the|and|for|are|was|were|you|that|this|with|have|has|not|but)$/.test(w)))];
   chosen=[];zhq='';picker(cand.length?'':'沒有辨識到英文，請拍清楚一點');
   shot=page;const c=page.getContext('2d');showPage();
-  for(const a of data.paragraphs){
-   const t=a.text.replace(/-\n/g,'').replace(/\s+/g,' ').trim();if(a.confidence<60||!/[a-z]{3}/i.test(t))continue;
-   let z='';try{z=await tr(t).catch(()=>backup(t))}catch(e){continue}
+  const groups=[];
+  for(const l of data.lines){
+   const t=l.text.trim(),b=l.bbox,h=b.y1-b.y0;
+   if((l.confidence<65&&(l.words||[]).filter(w=>w.confidence>70&&/[a-z]{2}/i.test(w.text)).length<3)||!/[a-z]{3}/i.test(t)||h>page.width*.09)continue;
+   const g=groups[groups.length-1],p=g&&g[g.length-1].bbox,ph=p&&p.y1-p.y0;
+   if(p&&b.y0-p.y1<ph*.9&&Math.abs(h-ph)<ph*.4&&Math.abs(b.x0-p.x0)<ph*2)g.push({t,bbox:b});else groups.push([{t,bbox:b}])}
+  for(const g of groups){
+   const t=g.map(l=>l.t).join(' ').replace(/- /g,'-');
+   let z='';try{z=await tr(t).catch(()=>tr(t))}catch(e){pairs.push([t,'（這段翻譯失敗，請重拍再試）']);showPage();continue}
    pairs.push([t,z]);
-   const{x0,y0,x1,y1}=a.bbox,W=x1-x0,H=y1-y0;let f=Math.min(48,H),rows;
-   do{c.font=f+'px sans-serif';rows=[''];for(const ch of z){if(c.measureText(rows[rows.length-1]+ch).width>W)rows.push('');rows[rows.length-1]+=ch}f-=2}while(rows.length*(f+2)*1.25>H&&f>12);
-   c.fillStyle='#fff';c.fillRect(x0-4,y0-4,W+8,H+8);c.fillStyle='#111';c.textBaseline='top';rows.forEach((r,i)=>c.fillText(r,x0,y0+i*(f+2)*1.25));showPage()}}
+   const x0=Math.min(...g.map(l=>l.bbox.x0)),x1=Math.max(...g.map(l=>l.bbox.x1)),y0=g[0].bbox.y0,W=x1-x0,H=g[g.length-1].bbox.y1-y0;
+   let f=Math.round((g[0].bbox.y1-y0)*.85),rows;
+   do{c.font=f+'px sans-serif';rows=[''];for(const ch of z){if(c.measureText(rows[rows.length-1]+ch).width>W)rows.push('');rows[rows.length-1]+=ch}f-=2}while(rows.length*(f+2)*1.2>H&&f>12);
+   c.fillStyle='#fff';g.forEach(({bbox:b})=>c.fillRect(b.x0-4,b.y0-3,b.x1-b.x0+8,b.y1-b.y0+6));
+   c.fillStyle='#111';c.textBaseline='top';rows.forEach((r,k)=>c.fillText(r,x0,y0+k*(f+2)*1.2));showPage()}}
  catch(e){picker('辨識失敗，請確認網路後再試')}}
 let cmp=[],cq='';
 function cmpList(){
