@@ -164,12 +164,12 @@ async function ocr(file){
   const groups=[];
   for(const l of data.lines){
    const t=l.text.trim(),b=l.bbox,h=b.y1-b.y0;
-   if((l.confidence<65&&(l.words||[]).filter(w=>w.confidence>70&&/[a-z]{2}/i.test(w.text)).length<3)||!/[a-z]{3}/i.test(t)||h>page.width*.09)continue;
+   if((l.confidence<65&&(l.words||[]).filter(w=>w.confidence>70&&/[a-z]{2}/i.test(w.text)).length<3)||!/[a-z]{3}/i.test(t)||(t.match(/\b[a-z]{2,}\b/g)||[]).length<2||h>page.width*.09)continue;
    const g=groups[groups.length-1],p=g&&g[g.length-1].bbox,ph=p&&p.y1-p.y0;
    if(p&&b.y0-p.y1<ph*.9&&Math.abs(h-ph)<ph*.4&&Math.abs(b.x0-p.x0)<ph*2)g.push({t,bbox:b});else groups.push([{t,bbox:b}])}
   for(const g of groups){
    const t=g.map(l=>l.t).join(' ').replace(/- /g,'-');
-   let z='';try{z=await tr(t).catch(()=>tr(t))}catch(e){pairs.push([t,'（這段翻譯失敗，請重拍再試）']);showPage();continue}
+   let z='';try{z=await tr(t).catch(async()=>{const out=[];for(const p of t.match(/.{1,450}(\s|$)/g)||[t])out.push(await backup(p));return out.join('')})}catch(e){pairs.push([t,'（兩個翻譯服務都沒有回應'+(e&&e.message?'，代碼 '+e.message:'')+'。可能已達用量上限，請晚點再試）']);showPage();continue}
    pairs.push([t,z]);
    const x0=Math.min(...g.map(l=>l.bbox.x0)),x1=Math.max(...g.map(l=>l.bbox.x1)),y0=g[0].bbox.y0,W=x1-x0,H=g[g.length-1].bbox.y1-y0;
    let f=Math.round((g[0].bbox.y1-y0)*.85),rows;
