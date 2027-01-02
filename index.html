@@ -63,7 +63,12 @@ async function enrich(x){
  if(!x.topic){const t=TOPIC.find(([,r])=>r.test(defs.slice(0,2).map(d=>d.definition).join(' ')));x.topic=t?t[0]:'未分類'}
  return true}
 const status=t=>{$('status').textContent=t};
-const backup=t=>J('https://api.mymemory.translated.net/get?langpair=en|zh-TW&q='+encodeURIComponent(t)).then(r=>{if(r.responseStatus!=200)throw Error(r.responseStatus);return r.responseData.translatedText});
+const backup=t=>J('https://api.mymemory.translated.net/get?langpair=en|zh-TW&q='+encodeURIComponent(t)).then(r=>{if(r.responseStatus!=200)throw Error(r.responseStatus);return tw(r.responseData.translatedText)});
+const SIMP=/[员导弹长门车马鸟鱼见贝页风飞说话语读书写学这个们为时间问题实现发经济开关东业动电脑网头对过还进远运达连选优价众会传伤备]/;
+let cc;
+async function tw(z){
+ if(!SIMP.test(z))return z;
+ try{if(!cc){if(!window.OpenCC)await new Promise((ok,no)=>{const c=document.createElement('script');c.src='https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/dist/umd/cn2t.js';c.onload=ok;c.onerror=()=>{c.remove();no()};document.head.appendChild(c)});cc=OpenCC.Converter({from:'cn',to:'tw'})}return cc(z)}catch(e){return z}}
 async function fillZh(){
  const miss=words.filter(x=>!x.zh).reverse();
  for(let i=0;i<miss.length;i+=40){
@@ -84,6 +89,7 @@ async function quick(){
 async function fill(){
  if(filling||!navigator.onLine)return;filling=true;
  try{
+  for(const x of words.filter(x=>SIMP.test(x.zh||''))){x.zh=await tw(x.zh);save()}
   status('取得詞性中…');await quick();
   if(await fillZh()){
    const todo=words.filter(x=>x.ok!==false&&(x.ok===undefined||!x.d||!x.d.def||!x.level)).reverse();
@@ -127,7 +133,7 @@ function card(x){
  const d=x.d,i=words.indexOf(x);
  return `<div class="w"><details data-w="${esc(x.w)}" ${open===x.w?'open':''}><summary><div class="word">${esc(x.w)} <small>${esc(x.level||'')}</small></div><div><small>${esc(posOf(x).map(p=>POS[p]||p).join(' ／ '))||'詞性取得中'}</small></div><div>${esc(x.zh||'尚未取得中文')}</div></summary>
 <div class="row"><button data-star="${i}">${x.star?'★ 已標星':'☆ 標星號'}</button><button data-say="${i}">聽發音</button> <small>${d?esc(d.ipa):''}</small></div>
-${d&&d.def?'<div><b>English</b>'+d.def.map(t=>`<p>${esc(t)}</p>`).join('')+'</div>':''}
+${d&&d.def?'<div><b>English</b>'+d.def.filter((t,i,a)=>!a.some((u,j)=>j!==i&&t.startsWith(u.replace(/\.$/,''))&&(u.length<t.length||j<i))).map(t=>`<p>${esc(t)}</p>`).join('')+'</div>':''}
 ${d?line('同義',d.syn)+line('反義',d.ant)+line('形近／音近',d.like)+d.ex.map(([e,z])=>`<p>${esc(e)}<br><small>${esc(z)}</small></p>`).join(''):''}
 ${related(x.w)}${chips(x.w)}${d?line('常接介系詞',d.prep)+line('搭配詞',d.col)+line('複合／衍生字',d.comp):''}${line('發音字母組合',SOUND.filter(([k])=>x.w.includes(k)).map(a=>a.join(' ')))}<small>${esc(x.note)}</small>
 <div class="row"><button data-edit="${i}">編輯</button><button data-del="${i}">刪除</button></div></details></div>`}
@@ -149,7 +155,7 @@ async function zhLookup(t){
  if(!list.length)try{const r=await J('https://api.mymemory.translated.net/get?langpair=zh-TW|en&q='+e);list=[r.responseData.translatedText,...(r.matches||[]).map(m=>m.translation)]}catch(x){picker('兩個翻譯服務目前都沒有回應，請稍後再試');return}
  cand=[...new Set(list.map(w=>String(w).toLowerCase().replace(/^(to|a|an|the) /,'').replace(/[.!?]$/,'').trim()).filter(w=>/^[a-z'-]{2,}$/.test(w)))].slice(0,12);chosen=[];zhq=t;picker(cand.length?'':'找不到單一英文單字')}
 let shot=null,pairs=[];
-const showPage=()=>{const p=$('page');if(!p)return;p.innerHTML=pairs.map(([a,b])=>`<div class="w">${esc(a)}<div class="sec">${esc(b)}</div></div>`).join('');if(shot)p.prepend(shot)};
+const showPage=()=>{const p=$('page');if(!p)return;p.innerHTML=pairs.length?'<details><summary>英中對照文字</summary>'+pairs.map(([a,b])=>`<div class="w">${esc(a)}<div class="sec">${esc(b)}</div></div>`).join('')+'</details>':'';if(shot)p.prepend(shot)};
 async function ocr(file){
  shot=null;pairs=[];showPage();picker('辨識中…第一次使用要下載辨識元件，請保持連網');
  try{if(!window.Tesseract)await new Promise((ok,no)=>{const c=document.createElement('script');c.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';c.onload=ok;c.onerror=()=>{c.remove();no()};document.head.appendChild(c)});
@@ -164,7 +170,7 @@ async function ocr(file){
   const groups=[];
   for(const l of data.lines){
    const t=l.text.trim(),b=l.bbox,h=b.y1-b.y0;
-   if((l.confidence<65&&(l.words||[]).filter(w=>w.confidence>70&&/[a-z]{2}/i.test(w.text)).length<3)||!/[a-z]{3}/i.test(t)||(t.match(/\b[a-z]{2,}\b/g)||[]).length<2||h>page.width*.09)continue;
+   if((l.confidence<65&&(l.words||[]).filter(w=>w.confidence>70&&/[a-z]{2}/i.test(w.text)).length<3)||!/[a-z]{3}/i.test(t)||(t.match(/\b[A-Za-z]{2,}\b/g)||[]).length<2||h>page.width*.09)continue;
    const g=groups[groups.length-1],p=g&&g[g.length-1].bbox,ph=p&&p.y1-p.y0;
    if(p&&b.y0-p.y1<ph*.9&&Math.abs(h-ph)<ph*.4&&Math.abs(b.x0-p.x0)<ph*2)g.push({t,bbox:b});else groups.push([{t,bbox:b}])}
   for(const g of groups){
